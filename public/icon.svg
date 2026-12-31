@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22c55e" />
+      <stop offset="100%" stop-color="#15803d" />
+    </linearGradient>
+    <linearGradient id="book" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#fef3c7" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <!-- Open book -->
+  <path d="M96 184c0-18 14-32 32-32 48 0 92 14 128 38 36-24 80-38 128-38 18 0 32 14 32 32v168c0 18-14 32-32 32-48 0-92 14-128 38-36-24-80-38-128-38-18 0-32-14-32-32V184z" fill="url(#book)" />
+  <line x1="256" y1="190" x2="256" y2="416" stroke="#86efac" stroke-width="10" stroke-linecap="round" />
+  <!-- Sparkle star -->
+  <circle cx="384" cy="116" r="36" fill="#fbbf24" />
+  <path d="M384 94l7 15 16 2-12 11 3 16-14-8-14 8 3-16-12-11 16-2z" fill="#ffffff" />
+  <!-- Text KE -->
+  <text x="176" y="305" text-anchor="middle" font-family="Arial, sans-serif" font-weight="900" font-size="88" fill="#15803d">K</text>
+  <text x="336" y="305" text-anchor="middle" font-family="Arial, sans-serif" font-weight="900" font-size="88" fill="#d97706">E</text>
+</svg>
