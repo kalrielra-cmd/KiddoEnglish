@@ -59,7 +59,8 @@ import {
   analyzeUnifiedUnitWithGemini
 } from './gemini.js';
 import {
-  CHAPTER1_UNIT_NAME,
+  CHAPTER1_U1_NAME,
+  CHAPTER1_U2_NAME,
   CHAPTER1_GRAMMAR_UNITS,
   CHAPTER1_VOCAB_WORDS,
   CHAPTER1_READING_SENTENCES
@@ -1682,6 +1683,9 @@ function EnglishStudyApp() {
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [isTestingGeminiKey, setIsTestingGeminiKey] = useState(false);
   const [geminiKeyPanelOpen, setGeminiKeyPanelOpen] = useState(false);
+
+  // 단원 삭제 확인 팝업 모달 상태 ({ type: 'grammar' | 'vocab' | 'reading', id, label })
+  const [deleteConfirmModal, setDeleteConfirmModal] = useState(null);
   const [editingGrammarUnitId, setEditingGrammarUnitId] = useState(null);
   const [grammarUnitForm, setGrammarUnitForm] = useState({
     unit: '',
@@ -1807,75 +1811,71 @@ function EnglishStudyApp() {
       }
       const rawGrammar = window.localStorage.getItem(GRAMMAR_STORAGE_KEY);
       const savedGrammar = rawGrammar ? JSON.parse(rawGrammar) : null;
-      const ch1Map = new Map(CHAPTER1_GRAMMAR_UNITS.map(u => [u.id, u]));
-      let nextGrammarUnits = Array.isArray(savedGrammar?.units) && savedGrammar.units.length > 0
-        ? savedGrammar.units.map(u => (u.id === 101 && ch1Map.has(101) ? { ...u, questions: ch1Map.get(101).questions } : u))
-        : [...DEFAULT_GRAMMAR_UNITS];
+      const ch1UnifiedKey = `kiddo_ch1_unified_v3_${appId}`;
+      const alreadyUnifiedV3 = window.localStorage.getItem(ch1UnifiedKey) === '1';
 
-      const ch1SeededKey = `kiddo_ch1_seeded_v2_${appId}`;
-      const alreadySeededCh1 = window.localStorage.getItem(ch1SeededKey) === '1';
+      if (!alreadyUnifiedV3) {
+        // 올려주신 책 2개 단원(UNIT 01, UNIT 02)을 영문법 · 영단어·숙어 · 읽기 연습 3개 탭 모두에 통일 적용
+        // (직접 추가하신 커스텀 단원은 보존하고, 예전 기본 더미 데이터만 정리)
+        const legacyGrammarIds = new Set([1]);
+        const existingCustomGrammar = Array.isArray(savedGrammar?.units)
+          ? savedGrammar.units.filter(u => !legacyGrammarIds.has(u.id) && u.id !== 101 && u.id !== 102)
+          : [];
+        const unifiedGrammar = [...CHAPTER1_GRAMMAR_UNITS, ...existingCustomGrammar];
+        setGrammarUnits(unifiedGrammar);
+        setSelectedGrammarUnitId(CHAPTER1_GRAMMAR_UNITS[0].id);
+        saveGrammarLocal({ units: unifiedGrammar });
 
-      if (!alreadySeededCh1) {
-        const existingTitles = new Set(nextGrammarUnits.map(u => u.unit));
-        const unitsToAdd = CHAPTER1_GRAMMAR_UNITS.filter(u => !existingTitles.has(u.unit));
-        if (unitsToAdd.length > 0) {
-          nextGrammarUnits = [...nextGrammarUnits, ...unitsToAdd];
-          saveGrammarLocal({ units: nextGrammarUnits });
+        const rawVocabObj = raw ? JSON.parse(raw) : {};
+        const existingCustomVocab = Array.isArray(rawVocabObj.vocabWords)
+          ? rawVocabObj.vocabWords.filter(w =>
+              w.unit !== DEFAULT_VOCAB_UNIT &&
+              w.unit !== 'CH1. 명사와 관사 (Words)' &&
+              w.unit !== CHAPTER1_U1_NAME &&
+              w.unit !== CHAPTER1_U2_NAME
+            )
+          : [];
+        const unifiedVocab = [...CHAPTER1_VOCAB_WORDS, ...existingCustomVocab];
+        vocabInitRef.current = true;
+        setVocabInitialized(true);
+        setVocabWords(unifiedVocab);
+        setEmptyVocabUnits([]);
+        setSelectedVocabUnit(CHAPTER1_U1_NAME);
+        persistVocabWordsLocal(unifiedVocab, true, CHAPTER1_U1_NAME);
+
+        if (!db) {
+          const unifiedReading = CHAPTER1_READING_SENTENCES.map(r => ({
+            id: r.id,
+            page: r.page,
+            unitName: r.unitName,
+            english: r.english,
+            pronunciation: r.pronunciation,
+            korean: r.korean
+          }));
+          setSentences(unifiedReading);
+          saveReadingLocal(unifiedReading);
+          setSelectedPage(1);
         }
-      }
 
-      setGrammarUnits(nextGrammarUnits);
-      if (nextGrammarUnits.length > 0) {
-        setSelectedGrammarUnitId(nextGrammarUnits[0].id);
-      }
-      if (Array.isArray(savedGrammar?.completedIds)) {
-        setGrammarCompletedIds(savedGrammar.completedIds);
-      }
+        window.localStorage.setItem(ch1UnifiedKey, '1');
+        if (Array.isArray(savedGrammar?.completedIds)) {
+          setGrammarCompletedIds(savedGrammar.completedIds);
+        }
+      } else {
+        const nextGrammarUnits = Array.isArray(savedGrammar?.units) ? savedGrammar.units : [...CHAPTER1_GRAMMAR_UNITS];
+        setGrammarUnits(nextGrammarUnits);
+        if (nextGrammarUnits.length > 0) {
+          setSelectedGrammarUnitId(nextGrammarUnits[0].id);
+        }
+        if (Array.isArray(savedGrammar?.completedIds)) {
+          setGrammarCompletedIds(savedGrammar.completedIds);
+        }
 
-      const rawReading = window.localStorage.getItem(READING_STORAGE_KEY);
-      const parsedReading = rawReading ? JSON.parse(rawReading) : [];
-      let baseReading = Array.isArray(parsedReading) ? parsedReading : [];
-      if (!db) {
-        if (!alreadySeededCh1) {
-          const existingIds = new Set(baseReading.map(s => s && s.id));
-          const ch1ToAdd = CHAPTER1_READING_SENTENCES.filter(r => !existingIds.has(r.id));
-          if (ch1ToAdd.length > 0) {
-            const currentPages = [...new Set(baseReading.map(s => Number(s.page) || 1))];
-            const nextPage = currentPages.length > 0 ? Math.max(...currentPages) + 1 : 1;
-            baseReading = [
-              ...baseReading,
-              ...ch1ToAdd.map(r => ({
-                id: r.id,
-                page: nextPage,
-                english: r.english,
-                pronunciation: r.pronunciation,
-                korean: r.korean
-              }))
-            ];
-            saveReadingLocal(baseReading);
-          }
+        const rawReading = window.localStorage.getItem(READING_STORAGE_KEY);
+        const parsedReading = rawReading ? JSON.parse(rawReading) : [];
+        if (!db && Array.isArray(parsedReading)) {
+          setSentences(parsedReading);
         }
-        if (baseReading.length > 0) {
-          setSentences(baseReading);
-        }
-      }
-
-      if (!alreadySeededCh1) {
-        const baseVocab = raw && JSON.parse(raw).vocabInitialized === true && Array.isArray(JSON.parse(raw).vocabWords)
-          ? JSON.parse(raw).vocabWords
-          : [...DEFAULT_VOCAB_ITEMS];
-        const existingCh1Vocab = new Set(
-          baseVocab.filter(w => w.unit === CHAPTER1_UNIT_NAME).map(w => String(w.word || '').toLowerCase())
-        );
-        const vocabToAdd = CHAPTER1_VOCAB_WORDS.filter(w => !existingCh1Vocab.has(String(w.word || '').toLowerCase()));
-        if (vocabToAdd.length > 0) {
-          const mergedVocab = [...baseVocab, ...vocabToAdd];
-          vocabInitRef.current = true;
-          setVocabInitialized(true);
-          setVocabWords(mergedVocab);
-          persistVocabWordsLocal(mergedVocab, true, CHAPTER1_UNIT_NAME);
-        }
-        window.localStorage.setItem(ch1SeededKey, '1');
       }
       const rawLock = window.localStorage.getItem(ANSWER_LOCK_STORAGE_KEY);
       if (rawLock) {
@@ -3188,38 +3188,30 @@ function EnglishStudyApp() {
     updateGrammarUnits(nextGrammar, unitsToAdd[0]?.id || CHAPTER1_GRAMMAR_UNITS[0].id);
 
     const existingVocabKeys = new Set(
-      vocabWords.filter(w => w.unit === CHAPTER1_UNIT_NAME).map(w => String(w.word || '').toLowerCase())
+      vocabWords.map(w => `${w.unit}::${String(w.word || '').toLowerCase()}`)
     );
-    const vocabToAdd = CHAPTER1_VOCAB_WORDS.filter(w => !existingVocabKeys.has(String(w.word || '').toLowerCase()));
+    const vocabToAdd = CHAPTER1_VOCAB_WORDS.filter(
+      w => !existingVocabKeys.has(`${w.unit}::${String(w.word || '').toLowerCase()}`)
+    );
     if (vocabToAdd.length > 0) {
       const nextVocab = [...vocabWords, ...vocabToAdd];
       setVocabWords(nextVocab);
-      setEmptyVocabUnits(prev => prev.filter(u => u !== CHAPTER1_UNIT_NAME));
-      setSelectedVocabUnit(CHAPTER1_UNIT_NAME);
-      persistVocabWordsLocal(nextVocab, true, CHAPTER1_UNIT_NAME);
+      setEmptyVocabUnits(prev => prev.filter(u => u !== CHAPTER1_U1_NAME && u !== CHAPTER1_U2_NAME));
+      setSelectedVocabUnit(CHAPTER1_U1_NAME);
+      persistVocabWordsLocal(nextVocab, true, CHAPTER1_U1_NAME);
     }
 
     const existingReadingIds = new Set(sentences.map(s => s.id));
     const readingToAdd = CHAPTER1_READING_SENTENCES.filter(r => !existingReadingIds.has(r.id));
-    let addedReadingPage = null;
     if (readingToAdd.length > 0) {
-      const currentPages = [...new Set(sentences.map(s => Number(s.page) || 1))];
-      addedReadingPage = currentPages.length > 0 ? Math.max(...currentPages) + 1 : 1;
-      const mapped = readingToAdd.map(r => ({
-        id: r.id,
-        page: addedReadingPage,
-        english: r.english,
-        pronunciation: r.pronunciation,
-        korean: r.korean
-      }));
-      const nextReading = [...sentences, ...mapped];
+      const nextReading = [...sentences, ...readingToAdd.map(r => ({ ...r }))];
       setSentences(nextReading);
       saveReadingLocal(nextReading);
-      setSelectedPage(addedReadingPage);
+      setSelectedPage(1);
     }
 
     showSuccess(
-      `📚 CHAPTER 1 '명사와 관사' 통합 반영 완료! (영문법 +${unitsToAdd.length}단원 · Words 단어 +${vocabToAdd.length}개 · 읽기 +${readingToAdd.length}문장${addedReadingPage ? ` → ${addedReadingPage}p` : ''})`
+      `📚 UNIT 01·02 통합 복원 완료! (영문법 +${unitsToAdd.length}단원 · 단어 +${vocabToAdd.length}개 · 읽기 +${readingToAdd.length}문장)`
     );
   };
 
@@ -3452,13 +3444,40 @@ function EnglishStudyApp() {
     setGrammarUnitForm({ unit: '', topic: '', summary: '', answerNotes: '' });
   };
 
-  const handleDeleteGrammarUnit = (unitId) => {
+  const requestDeleteGrammarUnit = (unitId) => {
     const target = grammarUnits.find(u => u.id === unitId);
     if (!target) return;
-    if (!window.confirm(`'${target.unit}' 단원을 정말 삭제할까요?`)) return;
-    const next = grammarUnits.filter(u => u.id !== unitId);
-    updateGrammarUnits(next, next[0]?.id || null);
-    showSuccess('영문법 단원을 삭제했습니다.');
+    setDeleteConfirmModal({ type: 'grammar', id: unitId, label: target.unit });
+  };
+
+  const requestDeleteVocabUnit = (unitName) => {
+    if (!unitName) return;
+    setDeleteConfirmModal({ type: 'vocab', id: unitName, label: unitName });
+  };
+
+  const requestDeleteReadingPage = (pageNum) => {
+    const sample = sentences.find(s => (Number(s.page) || 1) === pageNum);
+    const label = sample?.unitName ? `${pageNum}p · ${sample.unitName}` : `읽기 ${pageNum}페이지`;
+    setDeleteConfirmModal({ type: 'reading', id: pageNum, label });
+  };
+
+  const confirmDeleteAction = async () => {
+    if (!deleteConfirmModal) return;
+    const { type, id } = deleteConfirmModal;
+    setDeleteConfirmModal(null);
+    if (type === 'grammar') {
+      const next = grammarUnits.filter(u => u.id !== id);
+      updateGrammarUnits(next, next[0]?.id || null);
+      showSuccess('영문법 단원을 삭제했습니다.');
+    } else if (type === 'vocab') {
+      await handleDeleteVocabUnit(id);
+    } else if (type === 'reading') {
+      await handleDeletePage(id);
+    }
+  };
+
+  const handleDeleteGrammarUnit = (unitId) => {
+    requestDeleteGrammarUnit(unitId);
   };
 
   const handleAddGrammarRule = (e) => {
@@ -3814,35 +3833,40 @@ function EnglishStudyApp() {
           </div>
         )}
 
-        {/* 읽기 페이지 탭 메뉴 (읽기 연습 / 읽기 연습 관리 전용) */}
+        {/* 읽기 페이지/단원 드롭다운 메뉴 (읽기 연습 / 읽기 연습 관리 전용) */}
         {(mode === 'learning' || (mode === 'manage' && manageTab === 'reading')) && displayedReadingPages.length > 0 && (
-          <div className={`flex flex-wrap gap-1 mb-5 items-center bg-gray-50 p-2 rounded-xl border border-gray-200 print-hidden ${isUpdatingOrder ? 'opacity-50 pointer-events-none' : ''}`}>
-            <div className="flex items-center gap-1 px-2 py-1 mr-1 text-green-700 font-bold text-xs sm:text-sm">
-              <Layers size={14} /> 읽기 페이지:
+          <div className={`flex flex-wrap gap-2 mb-5 items-center bg-white p-2.5 rounded-xl border border-green-200 shadow-sm print-hidden ${isUpdatingOrder ? 'opacity-50 pointer-events-none' : ''}`}>
+            <div className="flex items-center gap-1.5 text-green-700 font-extrabold text-xs sm:text-sm shrink-0">
+              <Layers size={15} /> 단원:
             </div>
-            {displayedReadingPages.map(page => (
-              <button
-                key={page}
-                onClick={() => setSelectedPage(page)}
-                draggable={mode === 'manage' && manageTab === 'reading' && page !== draftEmptyPage}
-                onDragStart={(e) => handleDragStart(e, page)}
-                onDragOver={handleDragOver}
-                onDrop={(e) => handleDrop(e, page)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold shadow-sm transition-all text-xs sm:text-sm ${
-                  mode === 'manage' && manageTab === 'reading' ? 'cursor-grab active:cursor-grabbing hover:ring-2 hover:ring-blue-300' : ''
-                } ${
-                  selectedPage === page
-                    ? 'bg-yellow-400 text-yellow-900 border-2 border-yellow-500 scale-105 z-10'
-                    : draggedPage === page
-                    ? 'bg-gray-200 text-gray-400 border-2 border-dashed border-gray-400 opacity-60'
-                    : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
-                }`}
-                title={mode === 'manage' ? '끌어서 순서 변경' : undefined}
-              >
-                {mode === 'manage' && manageTab === 'reading' && <GripHorizontal size={12} className="text-gray-400 opacity-70" />}
-                {page}p
-              </button>
-            ))}
+            <select
+              value={selectedPage}
+              onChange={(e) => {
+                setSelectedPage(Number(e.target.value));
+                setCurrentIndex(0);
+              }}
+              className="flex-1 min-w-0 bg-green-50 border border-green-300 rounded-lg px-2.5 py-2 text-xs sm:text-sm font-extrabold text-green-900 outline-none focus:ring-2 focus:ring-green-400"
+            >
+              {displayedReadingPages.map(page => {
+                const sample = sentences.find(s => (Number(s.page) || 1) === page);
+                const count = sentences.filter(s => (Number(s.page) || 1) === page).length;
+                const unitLabel = sample?.unitName ? sample.unitName : `읽기 ${page}페이지`;
+                return (
+                  <option key={page} value={page}>
+                    {page}p · {unitLabel} ({count}문장)
+                  </option>
+                );
+              })}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => requestDeleteReadingPage(selectedPage)}
+              className="inline-flex items-center gap-1 px-2.5 py-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg text-xs font-extrabold shrink-0"
+              title="선택한 읽기 단원 삭제"
+            >
+              <Trash2 size={14} /> 삭제
+            </button>
 
             {mode === 'manage' && manageTab === 'reading' && (
               <button
@@ -3851,10 +3875,10 @@ function EnglishStudyApp() {
                   setDraftEmptyPage(nextP);
                   setSelectedPage(nextP);
                 }}
-                className="px-2.5 py-1.5 rounded-lg font-bold text-gray-500 border border-dashed border-gray-400 hover:bg-white hover:text-green-600 hover:border-green-400 transition-all flex items-center gap-1 text-xs sm:text-sm ml-1"
+                className="px-2.5 py-2 rounded-lg font-bold text-green-700 bg-green-50 border border-dashed border-green-400 hover:bg-green-100 transition-all flex items-center gap-1 text-xs shrink-0"
                 title="빈 페이지 추가"
               >
-                <Plus size={14} /> <span className="hidden sm:inline">추가</span>
+                <Plus size={14} /> 추가
               </button>
             )}
 
@@ -4124,7 +4148,7 @@ function EnglishStudyApp() {
                     </select>
                     <button
                       type="button"
-                      onClick={() => handleDeleteVocabUnit(activeUnitName)}
+                      onClick={() => requestDeleteVocabUnit(activeUnitName)}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg text-xs font-bold shrink-0"
                       title="선택한 단어장(단원) 삭제"
                     >
@@ -7091,6 +7115,42 @@ function EnglishStudyApp() {
           Kiddo English · v{APP_VERSION} (build {BUILD_NUMBER})
         </footer>
       </div>
+
+      {/* --- 단원 삭제 확인 팝업 모달 --- */}
+      {deleteConfirmModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 print-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-5 sm:p-6 space-y-4 border border-red-200">
+            <div className="flex items-start gap-3">
+              <div className="bg-red-100 text-red-600 p-2.5 rounded-xl shrink-0">
+                <AlertTriangle size={22} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-extrabold text-gray-900">단원 삭제 확인</h3>
+                <p className="text-xs sm:text-sm text-gray-600 mt-1 break-words">
+                  <strong className="text-red-700">&lsquo;{deleteConfirmModal.label}&rsquo;</strong> 단원을 정말 삭제하시겠어요?
+                </p>
+                <p className="text-[11px] text-gray-400 mt-1">삭제한 내용은 되돌릴 수 없습니다.</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmModal(null)}
+                className="py-2.5 rounded-xl font-bold text-sm bg-gray-100 hover:bg-gray-200 text-gray-700"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteAction}
+                className="py-2.5 rounded-xl font-extrabold text-sm bg-red-600 hover:bg-red-700 text-white shadow"
+              >
+                삭제 확인
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* --- 정답 페이지 비밀번호 잠금 / 설정 / 변경 / 분실 복구 모달 --- */}
       {lockModalMode && (
