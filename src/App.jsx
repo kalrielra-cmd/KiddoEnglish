@@ -256,6 +256,15 @@ const VOCAB_STORAGE_KEY = `kids_english_vocab_v1_${appId}`;
 const READING_STORAGE_KEY = `kids_english_reading_v1_${appId}`;
 const GRAMMAR_STORAGE_KEY = `kids_english_grammar_v1_${appId}`;
 const ANSWER_LOCK_STORAGE_KEY = `kids_english_answer_lock_v1_${appId}`;
+const SPEAKING_SCORES_KEY = `kids_english_speaking_scores_v1_${appId}`;
+
+const getSpeakingGrade = (score) => {
+  if (score >= 90) return { grade: 'S', stars: 5, label: '완벽해요! 원어민 같아요!', color: 'text-emerald-700', badge: 'bg-emerald-500 text-white' };
+  if (score >= 75) return { grade: 'A', stars: 4, label: '아주 잘했어요! 멋져요!', color: 'text-blue-700', badge: 'bg-blue-500 text-white' };
+  if (score >= 60) return { grade: 'B', stars: 3, label: '좋아요! 한 번 더 도전!', color: 'text-amber-700', badge: 'bg-amber-500 text-white' };
+  if (score >= 40) return { grade: 'C', stars: 2, label: '조금만 더 힘내볼까요?', color: 'text-orange-700', badge: 'bg-orange-500 text-white' };
+  return { grade: '도전', stars: 1, label: '천천히 다시 읽어봐요!', color: 'text-rose-700', badge: 'bg-rose-500 text-white' };
+};
 
 // --- 기본 영문법 예제 데이터 ---
 const DEFAULT_GRAMMAR_UNITS = [
@@ -1608,6 +1617,29 @@ function EnglishStudyApp() {
   const [speakingResult, setSpeakingResult] = useState(null);
   const [speechError, setSpeechError] = useState('');
   const recognitionRef = useRef(null);
+  const [speakingBestScores, setSpeakingBestScores] = useState(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(SPEAKING_SCORES_KEY) : null;
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const recordSpeakingScore = (sentenceId, score) => {
+    if (sentenceId == null) return;
+    setSpeakingBestScores((prev) => {
+      const prevBest = Number(prev[sentenceId] ?? -1);
+      if (score <= prevBest) return prev;
+      const next = { ...prev, [sentenceId]: score };
+      try {
+        window.localStorage.setItem(SPEAKING_SCORES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   // 알림 & 상단 모드
   const [errorMessage, setErrorMessage] = useState('');
@@ -2640,7 +2672,11 @@ function EnglishStudyApp() {
         const trimmed = transcript.trim();
         setSpokenText(trimmed);
         if (event.results[event.results.length - 1]?.isFinal && trimmed) {
-          setSpeakingResult(evaluateSpokenSentence(targetSentence, trimmed));
+          const evalRes = evaluateSpokenSentence(targetSentence, trimmed);
+          setSpeakingResult(evalRes);
+          if (currentSentence?.id != null) {
+            recordSpeakingScore(currentSentence.id, evalRes.score);
+          }
         }
       };
 
@@ -4185,9 +4221,16 @@ function EnglishStudyApp() {
                   >
                     <Camera size={12} /> 읽기 사진 추가·관리
                   </button>
-                  <span className="bg-yellow-100 text-yellow-800 text-xs sm:text-sm font-bold px-3 py-1 rounded-full border border-yellow-200">
-                    {currentIndex + 1} / {filteredSentences.length}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {currentSentence && speakingBestScores[currentSentence.id] != null && (
+                      <span className="bg-amber-100 text-amber-800 text-xs font-extrabold px-2.5 py-1 rounded-full border border-amber-300">
+                        🏆 최고 {speakingBestScores[currentSentence.id]}점
+                      </span>
+                    )}
+                    <span className="bg-yellow-100 text-yellow-800 text-xs sm:text-sm font-bold px-3 py-1 rounded-full border border-yellow-200">
+                      {currentIndex + 1} / {filteredSentences.length}
+                    </span>
+                  </div>
                 </div>
 
                 {currentSentence && (
@@ -4246,37 +4289,44 @@ function EnglishStudyApp() {
                             들린 말: <strong className="text-gray-900">&ldquo;{spokenText}&rdquo;</strong>
                           </p>
                         )}
-                        {!speechError && speakingResult && (
-                          <>
-                            <p className={`text-sm sm:text-base font-extrabold ${
-                              speakingResult.score >= 85
-                                ? 'text-emerald-700'
-                                : speakingResult.score >= 60
-                                ? 'text-amber-700'
-                                : 'text-rose-700'
-                            }`}>
-                              {speakingResult.score >= 85
-                                ? `🎉 정말 잘 읽었어요! (${speakingResult.score}%)`
-                                : speakingResult.score >= 60
-                                ? `👍 아주 좋아요! 한 번 더 도전해 볼까요? (${speakingResult.score}%)`
-                                : `💪 천천히 다시 소리 내어 읽어봐요! (${speakingResult.score}%)`}
-                            </p>
-                            <div className="flex flex-wrap justify-center gap-1.5 pt-1">
-                              {speakingResult.words.map((w, idx) => (
-                                <span
-                                  key={idx}
-                                  className={`px-2 py-0.5 rounded-lg text-xs sm:text-sm font-bold ${
-                                    w.ok
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : 'bg-rose-100 text-rose-700 underline decoration-wavy'
-                                  }`}
-                                >
-                                  {w.text}
-                                </span>
-                              ))}
-                            </div>
-                          </>
-                        )}
+                        {!speechError && speakingResult && (() => {
+                          const g = getSpeakingGrade(speakingResult.score);
+                          return (
+                            <>
+                              <div className="flex flex-col items-center gap-1 py-1">
+                                <div className="text-xl tracking-widest">
+                                  {'⭐'.repeat(g.stars)}{'☆'.repeat(5 - g.stars)}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-black ${g.badge}`}>
+                                    {g.grade}
+                                  </span>
+                                  <span className={`text-2xl font-black ${g.color}`}>
+                                    {speakingResult.score}점
+                                  </span>
+                                  <span className="text-xs font-bold text-gray-400">/ 100점</span>
+                                </div>
+                                <p className={`text-xs sm:text-sm font-extrabold ${g.color}`}>
+                                  {g.label}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                                {speakingResult.words.map((w, idx) => (
+                                  <span
+                                    key={idx}
+                                    className={`px-2 py-0.5 rounded-lg text-xs sm:text-sm font-bold ${
+                                      w.ok
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-rose-100 text-rose-700 underline decoration-wavy'
+                                    }`}
+                                  >
+                                    {w.text}
+                                  </span>
+                                ))}
+                              </div>
+                            </>
+                          );
+                        })()}
                       </div>
                     )}
                     <p className="text-lg sm:text-2xl text-blue-600 mb-2 font-medium">
