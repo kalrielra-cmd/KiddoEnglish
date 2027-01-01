@@ -41,7 +41,9 @@ import {
   ShieldCheck,
   GraduationCap,
   HelpCircle,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Mic,
+  MicOff
 } from 'lucide-react';
 import {
   runLocalOcr,
@@ -1600,6 +1602,13 @@ function EnglishStudyApp() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [showList, setShowList] = useState(false);
 
+  // 읽기 말하기(음성 인식) 상태
+  const [isListening, setIsListening] = useState(false);
+  const [spokenText, setSpokenText] = useState('');
+  const [speakingResult, setSpeakingResult] = useState(null);
+  const [speechError, setSpeechError] = useState('');
+  const recognitionRef = useRef(null);
+
   // 알림 & 상단 모드
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
@@ -2549,6 +2558,115 @@ function EnglishStudyApp() {
   };
 
   // --- 읽기 연습 탐색 & CRUD ---
+  // --- 읽기 말하기(Web Speech API) 핸들러 ---
+  const resetSpeakingFeedback = () => {
+    try {
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+        recognitionRef.current = null;
+      }
+    } catch {
+      // ignore
+    }
+    setIsListening(false);
+    setSpokenText('');
+    setSpeakingResult(null);
+    setSpeechError('');
+  };
+
+  useEffect(() => {
+    resetSpeakingFeedback();
+  }, [currentIndex, selectedPage, mode]);
+
+  const evaluateSpokenSentence = (targetSentence, spokenSentence) => {
+    const cleanWord = (w) => String(w || '').toLowerCase().replace(/[^a-z0-9']/g, '');
+    const targetRawWords = String(targetSentence || '').trim().split(/\s+/).filter(Boolean);
+    const spokenSet = new Set(
+      String(spokenSentence || '')
+        .trim()
+        .split(/\s+/)
+        .map(cleanWord)
+        .filter(Boolean)
+    );
+    const wordResults = targetRawWords.map((raw) => {
+      const norm = cleanWord(raw);
+      return { text: raw, ok: !norm || spokenSet.has(norm) };
+    });
+    const total = wordResults.length || 1;
+    const hit = wordResults.filter((w) => w.ok).length;
+    const score = Math.round((hit / total) * 100);
+    return { score, words: wordResults };
+  };
+
+  const handleToggleSpeaking = (targetSentence) => {
+    setSpeechError('');
+    if (isListening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      setIsListening(false);
+      return;
+    }
+
+    const SpeechRecognitionCtor = typeof window !== 'undefined'
+      ? (window.SpeechRecognition || window.webkitSpeechRecognition)
+      : null;
+
+    if (!SpeechRecognitionCtor) {
+      setSpeechError('이 브라우저에서는 음성 인식을 지원하지 않아요. 크롬(Chrome)이나 사파리(Safari)에서 시도해 주세요!');
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang = 'en-US';
+      recognition.interimResults = true;
+      recognition.continuous = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        setIsListening(true);
+        setSpokenText('');
+        setSpeakingResult(null);
+      };
+
+      recognition.onresult = (event) => {
+        let transcript = '';
+        for (let i = 0; i < event.results.length; i++) {
+          transcript += event.results[i][0]?.transcript || '';
+        }
+        const trimmed = transcript.trim();
+        setSpokenText(trimmed);
+        if (event.results[event.results.length - 1]?.isFinal && trimmed) {
+          setSpeakingResult(evaluateSpokenSentence(targetSentence, trimmed));
+        }
+      };
+
+      recognition.onerror = (event) => {
+        setIsListening(false);
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setSpeechError('마이크 권한이 차단되어 있어요. 브라우저 주소창 옆에서 마이크를 허용해 주세요!');
+        } else if (event.error === 'no-speech') {
+          setSpeechError('목소리가 들리지 않았어요. 조금 더 크게 읽어 주세요!');
+        } else {
+          setSpeechError('음성 인식 중 문제가 생겼어요. 다시 눌러서 말해 주세요.');
+        }
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      setSpeechError('마이크를 시작하지 못했어요. 다시 시도해 주세요.');
+    }
+  };
+
   const handleNext = () => {
     if (currentIndex < filteredSentences.length - 1) setCurrentIndex(currentIndex + 1);
   };
@@ -4077,13 +4195,90 @@ function EnglishStudyApp() {
                     <h2 className="text-2xl sm:text-4xl font-extrabold text-gray-900 mb-6 leading-tight min-h-[72px] flex items-center justify-center break-words">
                       {currentSentence.english}
                     </h2>
-                    <button
-                      onClick={() => speak(currentSentence.english)}
-                      className="bg-blue-500 hover:bg-blue-600 text-white rounded-full px-5 py-3 mx-auto mb-6 shadow-lg transition-transform hover:scale-105 active:scale-95 flex items-center justify-center gap-2"
-                    >
-                      <Volume2 size={28} />
-                      <span className="text-base sm:text-lg font-bold">들어보기</span>
-                    </button>
+                    <div className="flex flex-wrap items-center justify-center gap-3 mb-5">
+                      <button
+                        type="button"
+                        onClick={() => speak(currentSentence.english)}
+                        className="bg-blue-500 hover:bg-blue-600 text-white rounded-full px-5 py-3 shadow-lg transition-transform hover:scale-105 active:scale-95 flex items-center justify-center gap-2"
+                      >
+                        <Volume2 size={24} />
+                        <span className="text-base sm:text-lg font-bold">들어보기</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSpeaking(currentSentence.english)}
+                        className={`rounded-full px-5 py-3 shadow-lg transition-transform hover:scale-105 active:scale-95 flex items-center justify-center gap-2 text-white ${
+                          isListening
+                            ? 'bg-rose-500 hover:bg-rose-600 animate-pulse'
+                            : 'bg-emerald-500 hover:bg-emerald-600'
+                        }`}
+                      >
+                        {isListening ? <MicOff size={24} /> : <Mic size={24} />}
+                        <span className="text-base sm:text-lg font-bold">
+                          {isListening ? '듣는 중...' : '말하기'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* 말하기 음성 인식 피드백 */}
+                    {(isListening || spokenText || speakingResult || speechError) && (
+                      <div className={`max-w-lg mx-auto mb-5 p-3.5 rounded-2xl border-2 text-center space-y-2 ${
+                        speechError
+                          ? 'bg-red-50 border-red-200 text-red-700'
+                          : speakingResult
+                          ? speakingResult.score >= 85
+                            ? 'bg-emerald-50 border-emerald-300'
+                            : speakingResult.score >= 60
+                            ? 'bg-amber-50 border-amber-300'
+                            : 'bg-rose-50 border-rose-300'
+                          : 'bg-indigo-50 border-indigo-200'
+                      }`}>
+                        {speechError && (
+                          <p className="text-xs sm:text-sm font-bold">{speechError}</p>
+                        )}
+                        {!speechError && isListening && !spokenText && (
+                          <p className="text-xs sm:text-sm font-bold text-indigo-700">
+                            🎤 영어 문장을 소리 내어 읽어 보세요!
+                          </p>
+                        )}
+                        {!speechError && spokenText && (
+                          <p className="text-xs sm:text-sm text-gray-700">
+                            들린 말: <strong className="text-gray-900">&ldquo;{spokenText}&rdquo;</strong>
+                          </p>
+                        )}
+                        {!speechError && speakingResult && (
+                          <>
+                            <p className={`text-sm sm:text-base font-extrabold ${
+                              speakingResult.score >= 85
+                                ? 'text-emerald-700'
+                                : speakingResult.score >= 60
+                                ? 'text-amber-700'
+                                : 'text-rose-700'
+                            }`}>
+                              {speakingResult.score >= 85
+                                ? `🎉 정말 잘 읽었어요! (${speakingResult.score}%)`
+                                : speakingResult.score >= 60
+                                ? `👍 아주 좋아요! 한 번 더 도전해 볼까요? (${speakingResult.score}%)`
+                                : `💪 천천히 다시 소리 내어 읽어봐요! (${speakingResult.score}%)`}
+                            </p>
+                            <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                              {speakingResult.words.map((w, idx) => (
+                                <span
+                                  key={idx}
+                                  className={`px-2 py-0.5 rounded-lg text-xs sm:text-sm font-bold ${
+                                    w.ok
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-rose-100 text-rose-700 underline decoration-wavy'
+                                  }`}
+                                >
+                                  {w.text}
+                                </span>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
                     <p className="text-lg sm:text-2xl text-blue-600 mb-2 font-medium">
                       {currentSentence.pronunciation}
                     </p>
