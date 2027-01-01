@@ -254,7 +254,6 @@ const VOCAB_STORAGE_KEY = `kids_english_vocab_v1_${appId}`;
 const READING_STORAGE_KEY = `kids_english_reading_v1_${appId}`;
 const GRAMMAR_STORAGE_KEY = `kids_english_grammar_v1_${appId}`;
 const ANSWER_LOCK_STORAGE_KEY = `kids_english_answer_lock_v1_${appId}`;
-const DAILY_GOAL_STORAGE_KEY = `kids_english_daily_goal_v1_${appId}`;
 
 // --- 기본 영문법 예제 데이터 ---
 const DEFAULT_GRAMMAR_UNITS = [
@@ -1606,40 +1605,6 @@ function EnglishStudyApp() {
   const [successMessage, setSuccessMessage] = useState('');
   const [mode, setMode] = useState('home'); // 'home' | 'learning' | 'vocab' | 'grammar' | 'worksheet' | 'manage'
   const [homeGreeting, setHomeGreeting] = useState(() => pickNextGreeting());
-  const [dailyGoalChecks, setDailyGoalChecks] = useState(() => {
-    try {
-      const today = getTodayKey();
-      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(DAILY_GOAL_STORAGE_KEY) : null;
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.date === today) {
-          return {
-            date: today,
-            reading: Boolean(parsed.reading),
-            vocab: Boolean(parsed.vocab),
-            grammar: Boolean(parsed.grammar)
-          };
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return { date: getTodayKey(), reading: false, vocab: false, grammar: false };
-  });
-
-  const toggleDailyGoalCheck = (key) => {
-    const today = getTodayKey();
-    setDailyGoalChecks((prev) => {
-      const base = prev.date === today ? prev : { date: today, reading: false, vocab: false, grammar: false };
-      const next = { ...base, [key]: !base[key] };
-      try {
-        window.localStorage.setItem(DAILY_GOAL_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
 
   // 읽기 연습 관리 상태
   const [editingId, setEditingId] = useState(null);
@@ -3972,90 +3937,6 @@ function EnglishStudyApp() {
                 <p className="text-sm font-extrabold">{getTodayKey()}</p>
               </div>
             </div>
-
-            {/* 오늘의 하루 목표 체크 카드 */}
-            {(() => {
-              const todayKey = getTodayKey();
-              const goalState = dailyGoalChecks.date === todayKey
-                ? dailyGoalChecks
-                : { date: todayKey, reading: false, vocab: false, grammar: false };
-              const autoVocabDone = currentDayWords.length > 0 && currentDayWords.every(w => masteredVocabIds.includes(w.id));
-              const goalReadingDone = Boolean(goalState.reading);
-              const goalVocabDone = Boolean(goalState.vocab || autoVocabDone);
-              const goalGrammarDone = Boolean(goalState.grammar || grammarCompletedIds.length > 0);
-              const completedCount = [goalReadingDone, goalVocabDone, goalGrammarDone].filter(Boolean).length;
-              const pct = Math.round((completedCount / 3) * 100);
-              return (
-                <div className="bg-white rounded-2xl p-4 sm:p-5 border-2 border-emerald-200 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Award className={completedCount === 3 ? 'text-amber-500' : 'text-emerald-600'} size={20} />
-                      <h3 className="font-extrabold text-gray-900 text-sm sm:text-base">오늘의 하루 목표</h3>
-                    </div>
-                    <span className={`text-xs font-extrabold px-2.5 py-1 rounded-full ${
-                      completedCount === 3
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-emerald-50 text-emerald-700'
-                    }`}>
-                      {completedCount === 3 ? '🎉 목표 달성! 100%' : `${completedCount} / 3 완료 (${pct}%)`}
-                    </span>
-                  </div>
-                  <div className="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-500 ${completedCount === 3 ? 'bg-amber-400' : 'bg-emerald-500'}`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => toggleDailyGoalCheck('reading')}
-                      className={`flex items-center gap-2 p-2.5 rounded-xl border text-left transition-all ${
-                        goalReadingDone
-                          ? 'bg-green-50 border-green-400 text-green-900'
-                          : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-green-50/60'
-                      }`}
-                    >
-                      {goalReadingDone ? <CheckCircle2 size={18} className="text-green-600 shrink-0" /> : <Circle size={18} className="text-gray-400 shrink-0" />}
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold truncate">읽기 1페이지</p>
-                        <p className="text-[10px] text-gray-500 truncate">소리 내어 따라 읽기</p>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleDailyGoalCheck('vocab')}
-                      className={`flex items-center gap-2 p-2.5 rounded-xl border text-left transition-all ${
-                        goalVocabDone
-                          ? 'bg-amber-50 border-amber-400 text-amber-900'
-                          : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-amber-50/60'
-                      }`}
-                    >
-                      {goalVocabDone ? <CheckCircle2 size={18} className="text-amber-600 shrink-0" /> : <Circle size={18} className="text-gray-400 shrink-0" />}
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold truncate">단어 {currentDayWords.length || dailyVocabCount}개</p>
-                        <p className="text-[10px] text-gray-500 truncate">오늘의 단어 외우기</p>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleDailyGoalCheck('grammar')}
-                      className={`flex items-center gap-2 p-2.5 rounded-xl border text-left transition-all ${
-                        goalGrammarDone
-                          ? 'bg-indigo-50 border-indigo-400 text-indigo-900'
-                          : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-indigo-50/60'
-                      }`}
-                    >
-                      {goalGrammarDone ? <CheckCircle2 size={18} className="text-indigo-600 shrink-0" /> : <Circle size={18} className="text-gray-400 shrink-0" />}
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold truncate">영문법 1단원</p>
-                        <p className="text-[10px] text-gray-500 truncate">개념 + 문제 풀기</p>
-                      </div>
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <button
