@@ -217,6 +217,26 @@ const DEFAULT_VOCAB_ITEMS = dailyVocabData.map(item => ({
   unit: DEFAULT_VOCAB_UNIT
 }));
 
+const HOME_GREETINGS = [
+  '안녕! 오늘도 힘내자 ✨',
+  '오늘도 한 걸음 더 성장해요! 🚀',
+  '영어 실력이 쑥쑥 자라는 중! 🌱',
+  '하루 10분이면 충분해요! ⏰',
+  '재미있게 읽고 즐겁게 배워요! 🎉',
+  '틀려도 괜찮아, 다시 해보자! 💪',
+  '오늘의 영어 챌린지 시작! 🏆',
+  '자신 있게 소리 내어 읽어봐요! 🎤',
+  '꾸준함이 최고의 실력이에요! ⭐',
+  '너는 정말 멋지게 잘하고 있어! 💖',
+  '새로운 단어가 기다리고 있어요! 📚',
+  '오늘도 기분 좋게 출발해 볼까? 🌈'
+];
+
+const pickNextGreeting = (current = '') => {
+  const candidates = HOME_GREETINGS.filter((g) => g !== current);
+  return candidates[Math.floor(Math.random() * candidates.length)] || HOME_GREETINGS[0];
+};
+
 const VOCAB_STORAGE_KEY = `kids_english_vocab_v1_${appId}`;
 const READING_STORAGE_KEY = `kids_english_reading_v1_${appId}`;
 const GRAMMAR_STORAGE_KEY = `kids_english_grammar_v1_${appId}`;
@@ -1571,6 +1591,7 @@ function EnglishStudyApp() {
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [mode, setMode] = useState('home'); // 'home' | 'learning' | 'vocab' | 'grammar' | 'worksheet' | 'manage'
+  const [homeGreeting, setHomeGreeting] = useState(() => pickNextGreeting());
 
   // 읽기 연습 관리 상태
   const [editingId, setEditingId] = useState(null);
@@ -3758,6 +3779,7 @@ function EnglishStudyApp() {
               type="button"
               onClick={() => {
                 setMode('home');
+                setHomeGreeting((prev) => pickNextGreeting(prev));
                 setErrorMessage('');
                 setShowList(false);
               }}
@@ -3766,22 +3788,22 @@ function EnglishStudyApp() {
             >
               Kiddo English 🐵🦥
             </button>
-            <p className="text-gray-600 text-xs sm:text-sm">
+            <p className="text-gray-600 text-xs sm:text-sm truncate">
               {mode === 'home'
                 ? '오늘 공부할 메뉴를 선택해 보세요!'
                 : mode === 'learning'
-                ? '읽기 연습 페이지를 선택하고 소리 내어 따라 읽어 보세요!'
+                ? '페이지를 골라 소리 내어 읽어 보세요!'
                 : mode === 'vocab'
-                ? `단어장 '${activeUnitName || '미등록'}' · 매일 ${dailyVocabCount}개씩 단어와 숙어를 외워보세요!`
+                ? '매일 조금씩 단어와 숙어를 외워보세요!'
                 : mode === 'grammar'
-                ? '학원 영문법 책 내용을 사진으로 찍어 개념·예문·문제를 공부하고 정답은 비밀번호로 보호하세요!'
+                ? '핵심 개념을 익히고 문제를 풀어 보세요!'
                 : mode === 'worksheet'
-                ? '쓰기 연습지·시험지를 PDF로 받아 프린트하거나 바로 시험을 봐보세요!'
+                ? '연습지·시험지 PDF와 온라인 시험!'
                 : manageTab === 'reading'
-                ? '읽기 연습 사진을 올리고 페이지 순서를 끌어다 정렬하세요!'
+                ? '읽기 책 사진을 등록하고 관리하세요!'
                 : manageTab === 'grammar'
-                ? '영문법 책 사진 등록 및 정답 페이지 비밀번호를 관리하세요!'
-                : '영단어·숙어 사진을 찍어 새 단어장으로 따로 관리하세요!'}
+                ? '영문법 사진 등록 및 비밀번호 관리!'
+                : '단어장 사진을 찍어 관리하세요!'}
             </p>
           </div>
 
@@ -3892,7 +3914,7 @@ function EnglishStudyApp() {
           <div className="space-y-4">
             <div className="bg-gradient-to-br from-green-500 to-emerald-600 text-white rounded-2xl p-6 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="text-2xl sm:text-3xl font-extrabold">안녕! 오늘도 힘내자 ✨</h2>
+                <h2 className="text-2xl sm:text-3xl font-extrabold">{homeGreeting}</h2>
                 <p className="text-green-50 text-sm mt-1">
                   읽기 · 영단어 · 영문법 · 시험지까지 한 번에 공부할 수 있어요.
                 </p>
