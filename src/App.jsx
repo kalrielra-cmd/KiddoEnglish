@@ -259,11 +259,11 @@ const ANSWER_LOCK_STORAGE_KEY = `kids_english_answer_lock_v1_${appId}`;
 const SPEAKING_SCORES_KEY = `kids_english_speaking_scores_v1_${appId}`;
 
 const getSpeakingGrade = (score) => {
-  if (score >= 90) return { grade: 'S', stars: 5, label: '완벽해요! 원어민 같아요!', color: 'text-emerald-700', badge: 'bg-emerald-500 text-white' };
-  if (score >= 75) return { grade: 'A', stars: 4, label: '아주 잘했어요! 멋져요!', color: 'text-blue-700', badge: 'bg-blue-500 text-white' };
-  if (score >= 60) return { grade: 'B', stars: 3, label: '좋아요! 한 번 더 도전!', color: 'text-amber-700', badge: 'bg-amber-500 text-white' };
-  if (score >= 40) return { grade: 'C', stars: 2, label: '조금만 더 힘내볼까요?', color: 'text-orange-700', badge: 'bg-orange-500 text-white' };
-  return { grade: '도전', stars: 1, label: '천천히 다시 읽어봐요!', color: 'text-rose-700', badge: 'bg-rose-500 text-white' };
+  if (score >= 90) return { engPraise: 'Excellent!', stars: 5, label: '완벽해요!', color: 'text-emerald-700', badge: 'bg-emerald-500 text-white' };
+  if (score >= 75) return { engPraise: 'Great!', stars: 4, label: '아주 잘했어요!', color: 'text-blue-700', badge: 'bg-blue-500 text-white' };
+  if (score >= 60) return { engPraise: 'Good!', stars: 3, label: '잘했어요!', color: 'text-amber-700', badge: 'bg-amber-500 text-white' };
+  if (score >= 40) return { engPraise: 'Nice try!', stars: 2, label: '조금만 더 힘내자!', color: 'text-orange-700', badge: 'bg-orange-500 text-white' };
+  return { engPraise: 'Try again!', stars: 1, label: '다시 읽어봐요!', color: 'text-rose-700', badge: 'bg-rose-500 text-white' };
 };
 
 // --- 기본 영문법 예제 데이터 ---
@@ -1617,6 +1617,8 @@ function EnglishStudyApp() {
   const [speakingResult, setSpeakingResult] = useState(null);
   const [speechError, setSpeechError] = useState('');
   const recognitionRef = useRef(null);
+  const latestTranscriptRef = useRef('');
+  const scoredCurrentSessionRef = useRef(false);
   const [speakingBestScores, setSpeakingBestScores] = useState(() => {
     try {
       const raw = typeof window !== 'undefined' ? window.localStorage.getItem(SPEAKING_SCORES_KEY) : null;
@@ -2662,20 +2664,29 @@ function EnglishStudyApp() {
         setIsListening(true);
         setSpokenText('');
         setSpeakingResult(null);
+        latestTranscriptRef.current = '';
+        scoredCurrentSessionRef.current = false;
       };
 
       recognition.onresult = (event) => {
-        let transcript = '';
+        const chunks = [];
+        let hasFinal = false;
         for (let i = 0; i < event.results.length; i++) {
-          transcript += event.results[i][0]?.transcript || '';
+          const piece = String(event.results[i]?.[0]?.transcript || '').trim();
+          if (piece) chunks.push(piece);
+          if (event.results[i]?.isFinal) hasFinal = true;
         }
-        const trimmed = transcript.trim();
-        setSpokenText(trimmed);
-        if (event.results[event.results.length - 1]?.isFinal && trimmed) {
-          const evalRes = evaluateSpokenSentence(targetSentence, trimmed);
-          setSpeakingResult(evalRes);
-          if (currentSentence?.id != null) {
-            recordSpeakingScore(currentSentence.id, evalRes.score);
+        const trimmed = chunks.join(' ').trim();
+        if (trimmed) {
+          latestTranscriptRef.current = trimmed;
+          setSpokenText(trimmed);
+          if (hasFinal && !scoredCurrentSessionRef.current) {
+            scoredCurrentSessionRef.current = true;
+            const evalRes = evaluateSpokenSentence(targetSentence, trimmed);
+            setSpeakingResult(evalRes);
+            if (currentSentence?.id != null) {
+              recordSpeakingScore(currentSentence.id, evalRes.score);
+            }
           }
         }
       };
@@ -2686,13 +2697,23 @@ function EnglishStudyApp() {
           setSpeechError('마이크 권한이 차단되어 있어요. 브라우저 주소창 옆에서 마이크를 허용해 주세요!');
         } else if (event.error === 'no-speech') {
           setSpeechError('목소리가 들리지 않았어요. 조금 더 크게 읽어 주세요!');
-        } else {
+        } else if (event.error !== 'aborted') {
           setSpeechError('음성 인식 중 문제가 생겼어요. 다시 눌러서 말해 주세요.');
         }
       };
 
       recognition.onend = () => {
         setIsListening(false);
+        // 모바일 브라우저에서 isFinal 없이 종료되는 경우에도 마지막 인식 문장으로 즉시 채점
+        const fallbackText = latestTranscriptRef.current.trim();
+        if (fallbackText && !scoredCurrentSessionRef.current) {
+          scoredCurrentSessionRef.current = true;
+          const evalRes = evaluateSpokenSentence(targetSentence, fallbackText);
+          setSpeakingResult(evalRes);
+          if (currentSentence?.id != null) {
+            recordSpeakingScore(currentSentence.id, evalRes.score);
+          }
+        }
       };
 
       recognitionRef.current = recognition;
@@ -4279,32 +4300,31 @@ function EnglishStudyApp() {
                         {speechError && (
                           <p className="text-xs sm:text-sm font-bold">{speechError}</p>
                         )}
-                        {!speechError && isListening && !spokenText && (
+                        {!speechError && isListening && (
                           <p className="text-xs sm:text-sm font-bold text-indigo-700">
-                            🎤 영어 문장을 소리 내어 읽어 보세요!
+                            🎤 듣고 있어요! 영어 문장을 소리 내어 읽어 보세요!
                           </p>
                         )}
-                        {!speechError && spokenText && (
-                          <p className="text-xs sm:text-sm text-gray-700">
-                            들린 말: <strong className="text-gray-900">&ldquo;{spokenText}&rdquo;</strong>
+                        {!speechError && !isListening && !speakingResult && (
+                          <p className="text-xs sm:text-sm font-bold text-indigo-700">
+                            채점 중...
                           </p>
                         )}
                         {!speechError && speakingResult && (() => {
                           const g = getSpeakingGrade(speakingResult.score);
                           return (
                             <>
-                              <div className="flex flex-col items-center gap-1 py-1">
+                              <div className="flex flex-col items-center gap-1.5 py-1">
                                 <div className="text-xl tracking-widest">
                                   {'⭐'.repeat(g.stars)}{'☆'.repeat(5 - g.stars)}
                                 </div>
-                                <div className="flex items-center gap-2">
-                                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-black ${g.badge}`}>
-                                    {g.grade}
+                                <div className="flex items-center gap-2.5">
+                                  <span className={`px-3 py-1 rounded-full text-sm sm:text-base font-black ${g.badge}`}>
+                                    {g.engPraise}
                                   </span>
                                   <span className={`text-2xl font-black ${g.color}`}>
                                     {speakingResult.score}점
                                   </span>
-                                  <span className="text-xs font-bold text-gray-400">/ 100점</span>
                                 </div>
                                 <p className={`text-xs sm:text-sm font-extrabold ${g.color}`}>
                                   {g.label}
